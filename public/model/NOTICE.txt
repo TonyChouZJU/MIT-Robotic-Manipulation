@@ -1,0 +1,9 @@
+Franka Emika Panda
+Based on the Apache-2.0 Franka Emika Panda model from Google DeepMind's
+MuJoCo Menagerie, derived from Franka Emika's franka_description.
+https://github.com/google-deepmind/mujoco_menagerie/tree/main/franka_emika_panda
+https://github.com/frankaemika/franka_ros/tree/develop/franka_description
+
+Modifications for this educational viewer: visual meshes only, converted to
+glTF, simplified and compressed with Meshopt. Materials and joint poses are
+set in the viewer. See LICENSE.txt for the Apache License, version 2.0.
