@@ -1,6 +1,7 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useLayoutEffect } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
+  Grid3X3,
   ArrowLeft,
   ArrowRight,
   ArrowUpRight,
@@ -31,6 +32,11 @@ import katex from 'katex'
 import 'katex/dist/katex.min.css'
 import '@fontsource-variable/inter/index.css'
 import './style.css'
+import './study/learning.css'
+import { Board } from './study/Board'
+import { study } from './study/index'
+import { boards } from './study/models'
+import { Reading, Sources, Calculation } from './study/Reading'
 import { Viewer } from './Viewer'
 import { Lab } from './Lab'
 import { experiments } from './experiments'
@@ -65,30 +71,45 @@ const pages = [
 const tabs = [
   ['核心讲解', BookOpenText],
   ['数学推导', Sigma],
+  ['矩阵实验', Grid3X3],
   ['随堂练习', ClipboardCheck],
 ] as const
 
-function Content({ n, complete }: { n: number; complete: () => void }) {
-  const [tab, switchTab] = useState(0)
+const segments = ['guide', 'math', 'matrix', 'quiz']
+function Content({ n, part, complete }: { n: number; part?: string; complete: () => void }) {
+  const tab = Math.max(0, segments.indexOf(part ?? ''))
   const [answer, choose] = useState<number>()
-  const lesson = lessons[n - 1]
-  const q = lesson.quiz
+  const lesson = lessons[n - 1],
+    chapter = study[n - 1],
+    q = lesson.quiz
   const section = useRef<HTMLElement>(null)
-  function nextTab() {
-    switchTab(tab + 1)
-    section.current?.scrollIntoView({ behavior: 'smooth' })
+  const jumpTo = (selector: string) =>
+    section.current?.querySelector(selector)?.scrollIntoView({ block: 'start' })
+  const switchTab = (i: number) => {
+    const url = link(n) + '/' + segments[i]
+    if (location.hash === url) section.current?.scrollIntoView()
+    else location.hash = url
   }
+  useLayoutEffect(() => {
+    if (part) section.current?.scrollIntoView()
+  }, [part])
   return (
     <section className="reading" ref={section}>
       <div className="tabs">
         {tabs.map(([label, Icon], i) => (
-          <button key={label} className={tab === i ? 'active' : ''} onClick={() => switchTab(i)}>
+          <button
+            key={label}
+            aria-pressed={tab === i}
+            className={tab === i ? 'active' : ''}
+            onClick={() => switchTab(i)}
+          >
             <Icon size={18} />
             {label}
           </button>
         ))}
       </div>
       <article>
+        {tab < 2 && <Sources n={n} />}
         {tab === 0 ? (
           <>
             <h2>{n === 1 ? '什么是机器人操作？' : lesson.title}</h2>
@@ -107,6 +128,15 @@ function Content({ n, complete }: { n: number; complete: () => void }) {
             {lesson.explanation.split('\n').map((p) => (
               <p key={p}>{p}</p>
             ))}
+            <div className="topic-index">
+              <span>本讲精读</span>
+              <strong>{chapter.title}</strong>
+              <button onClick={() => switchTab(1)}>
+                查看推导
+                <ArrowRight size={15} />
+              </button>
+            </div>
+            <Reading body={chapter.core} numbered />
             <aside>
               <b>
                 <Lightbulb size={18} />
@@ -138,6 +168,12 @@ function Content({ n, complete }: { n: number; complete: () => void }) {
           </>
         ) : tab === 1 ? (
           <>
+            <div className="proof-nav" aria-label="推导导航">
+              <span>{chapter.title}</span>
+              <button onClick={() => jumpTo('dl')}>符号表</button>
+              <button onClick={() => jumpTo('.reading-text h3')}>分步推导</button>
+              <button onClick={() => jumpTo('.worked-solution')}>数值算例</button>
+            </div>
             <h2>{lesson.mathTitle}</h2>
             <div className="formula" dangerouslySetInnerHTML={fmt(lesson.formula, true)} />
             <h3>符号与单位</h3>
@@ -149,15 +185,30 @@ function Content({ n, complete }: { n: number; complete: () => void }) {
                 </div>
               ))}
             </dl>
-            <h3>推导思路</h3>
+            <h3>公式解读</h3>
             <p>{lesson.reasoning}</p>
+            <h2>{chapter.title}</h2>
+            <Reading body={chapter.proof} numbered />
+            <aside className="worked-solution">
+              <Reading body={chapter.example} />
+              <button onClick={() => switchTab(2)}>
+                在矩阵实验中复算
+                <ArrowRight size={16} />
+              </button>
+            </aside>
             <aside>
               <b>
                 <Sigma size={18} />
-                数值算例
+                补充算例
               </b>
               {lesson.worked}
             </aside>
+          </>
+        ) : tab === 2 ? (
+          <>
+            <Board n={n} back={() => switchTab(1)} />
+            <Reading body={chapter.example} />
+            <Sources n={n} />
           </>
         ) : (
           <>
@@ -182,6 +233,7 @@ function Content({ n, complete }: { n: number; complete: () => void }) {
                 {answer === q[4] ? q[5] : lesson.tryIt}
               </aside>
             )}
+            <Calculation n={n} review={() => switchTab(2)} />
           </>
         )}
         <div className="foot">
@@ -191,8 +243,8 @@ function Content({ n, complete }: { n: number; complete: () => void }) {
               上一讲
             </a>
           )}
-          {tab < 2 ? (
-            <button onClick={nextTab}>
+          {tab < 3 ? (
+            <button onClick={() => switchTab(tab + 1)}>
               {tabs[tab + 1][0]}
               <ArrowRight size={17} />
             </button>
@@ -214,6 +266,7 @@ function Content({ n, complete }: { n: number; complete: () => void }) {
   )
 }
 function Resources({ labs, saved }: { labs: boolean; saved: number[] }) {
+  const [matrices, setMatrices] = useState(false)
   return (
     <div className="resources">
       <div className="eyebrow">
@@ -222,12 +275,24 @@ function Resources({ labs, saved }: { labs: boolean; saved: number[] }) {
       <h1>{labs ? '交互实验' : '课程资料'}</h1>
       {labs ? (
         <div className="lablist">
+          <div className="product-switch">
+            <button aria-pressed={!matrices} onClick={() => setMatrices(false)}>
+              概念与仿真
+            </button>
+            <button aria-pressed={matrices} onClick={() => setMatrices(true)}>
+              矩阵实验
+            </button>
+          </div>
           {lessons.map((l, i) => (
-            <a key={i} href={link(i + 1)}>
+            <a key={i} href={link(i + 1) + (matrices ? '/matrix' : '')}>
               <span>{numberOf(i + 1)}</span>
               <div>
-                <b>{experiments[i + 1]?.[0] ?? (i === 0 ? '抓取与放置 · 3D' : '抓取状态与约束 · 3D')}</b>
-                <p>{l.tryIt}</p>
+                <b>
+                  {matrices
+                    ? boards[i + 1][0]
+                    : (experiments[i + 1]?.[0] ?? (i === 0 ? '抓取与放置 · 3D' : '抓取状态与约束 · 3D'))}
+                </b>
+                <p>{matrices ? study[i].guide : l.tryIt}</p>
               </div>
               <ArrowRight />
             </a>
@@ -289,7 +354,7 @@ function App() {
   const [query, type] = useState('')
   const [collapsed, fold] = useState(false)
   const [mobile, drawer] = useState(false)
-  const [, route, num] = hash.split('/')
+  const [, route, num, part] = hash.split('/')
   const page = route === 'labs' || route === 'library' ? route : 'lesson'
   const n = lessons[Number(num) - 1] ? Number(num) : page === 'lesson' ? 1 : lessons[last - 1] ? last : 1
   const lesson = lessons[n - 1]
@@ -301,7 +366,7 @@ function App() {
       navigate(location.hash)
       drawer(false)
       find(false)
-      window.scrollTo(0, 0)
+      if (!location.hash.split('/')[3]) window.scrollTo(0, 0)
     }
     function key(e: KeyboardEvent) {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
@@ -339,13 +404,27 @@ function App() {
     )
     return () => cancelAnimationFrame(id)
   }, [page, n])
-  const hits = lessons
-    .map((l, i) => ({ ...l, n: i + 1 }))
-    .filter((l) =>
-      (numberOf(l.n) + l.title + l.en + l.intro + l.mathTitle + l.explanation)
-        .toLowerCase()
-        .includes(query.trim().toLowerCase()),
-    )
+  const key = query.trim().toLowerCase()
+  const hits = lessons.flatMap((lesson, i) => {
+    const n = i + 1
+    const chapter = study[i]
+    const groups = [
+      [
+        numberOf(n) + lesson.title + lesson.en + lesson.intro + lesson.heading + lesson.explanation,
+        '',
+        lesson.en,
+      ],
+      [chapter.core, '/guide', '讲义精读'],
+      [
+        lesson.mathTitle + lesson.reasoning + chapter.title + chapter.proof + chapter.example,
+        '/math',
+        chapter.title,
+      ],
+      [boards[n][0] + chapter.guide, '/matrix', '矩阵实验 · ' + boards[n][0]],
+    ]
+    const found = groups.find((group) => group[0].toLowerCase().includes(key))
+    return found ? [{ n, title: lesson.title, en: found[2], url: link(n) + found[1] }] : []
+  })
   return (
     <div
       className={
@@ -486,9 +565,16 @@ function App() {
                 </button>
               </div>
             </div>
-            <div className="sub">{lesson.en}</div>
+            <div className="chapter-sub">
+              <div className="sub">{lesson.en}</div>
+              <a href={link(n) + '/matrix'} className="jump">
+                <Grid3X3 size={15} />
+                矩阵实验
+                <ArrowRight size={14} />
+              </a>
+            </div>
             {n === 1 || n === 18 ? <Viewer light={light} /> : <Lab n={n} />}
-            <Content n={n} complete={() => mark([...new Set([...done, n])])} />
+            <Content n={n} part={part} complete={() => mark([...new Set([...done, n])])} />
           </div>
         ) : (
           <Resources labs={page === 'labs'} saved={saved} />
@@ -511,7 +597,7 @@ function App() {
             onChange={(e) => type(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && hits.length) {
-                location.hash = link(hits[0].n)
+                location.hash = hits[0].url
                 find(false)
               }
             }}
@@ -524,7 +610,7 @@ function App() {
           {hits.length ? (
             hits.map((l) => (
               <a
-                href={link(l.n)}
+                href={l.url}
                 key={l.n}
                 onClick={() => {
                   find(false)

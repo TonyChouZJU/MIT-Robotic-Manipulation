@@ -1,3 +1,4 @@
+import { study } from '../src/study/index.ts'
 import { chromium } from 'playwright'
 import assert from 'node:assert/strict'
 ;(async () => {
@@ -60,10 +61,37 @@ import assert from 'node:assert/strict'
           }
           await title('重置参数').click()
         }
+        await p.locator('.topic-index').waitFor()
+        assert.ok((await p.locator('.reading-text h3').count()) >= 2)
         await btn('数学推导').first().click()
+        await p.locator('.worked-solution').waitFor()
+        assert.ok((await p.locator('.reading-text .equation').count()) >= 3)
         assert.ok(await p.locator('article .katex-display').count())
         assert.ok(await p.evaluate(() => document.body.scrollWidth <= innerWidth), 'overflow ' + w + ' ' + n)
+        await p.locator('.tabs').getByText('矩阵实验').click()
+        await p.locator('.matrix-area').waitFor()
+        for (const range of await p.locator('.dials input').all()) {
+          for (const limit of ['min', 'max']) await range.fill(await range.getAttribute(limit))
+        }
+        assert.ok(!/NaN|Infinity/.test(await p.locator('.matrix-board').innerHTML()))
+        const products = p.locator('.product-switch button')
+        for (let j = 0; j < (await products.count()); j++) {
+          if (j > 0) await products.nth(j).click()
+          await p.locator('.e2').last().click()
+          assert.equal(await p.locator('.e2[aria-pressed="true"]').count(), 1)
+        }
+        await btn('还原算例').click()
+        assert.ok(
+          await p.evaluate(() => document.body.scrollWidth <= innerWidth),
+          'matrix overflow ' + w + ' ' + n,
+        )
         await btn('随堂练习').first().click()
+        await p.getByLabel('计算题答案').fill('999')
+        await btn('核对答案').click()
+        assert.ok((await p.locator('.challenge [role="status"]').innerText()).includes('参考结果'))
+        await p.getByLabel('计算题答案').fill(String(study[n - 1].question[1]))
+        await btn('核对答案').click()
+        assert.ok((await p.locator('.challenge [role="status"]').innerText()).includes('计算正确'))
         const answers = p.locator('.answer')
         for (let i = 0; i < 3; i++) {
           await answers.nth(i).click()
